@@ -393,9 +393,12 @@
             }
         }
 
+        // Flag to pause auto-redirect while Google role picker is open
+        let googleRolePickerOpen = false;
+
         // Active Session Checker
         onAuthStateChanged(auth, (user) => {
-            if (user) {
+            if (user && !googleRolePickerOpen) {
                 redirectUserByRole(user.uid);
             }
         });
@@ -449,20 +452,16 @@
 
         async function handleGoogleAuth() {
             try {
+                // Set flag BEFORE popup so onAuthStateChanged doesn't auto-redirect
+                googleRolePickerOpen = true;
+
                 const result = await signInWithPopup(auth, googleProvider);
                 const user = result.user;
 
-                // Check if this user already has a Firestore profile
-                const userDocRef = doc(db, "users", user.uid);
-                const userDoc = await getDoc(userDocRef);
-
-                if (userDoc.exists()) {
-                    // Existing user — redirectUserByRole will fire via onAuthStateChanged
-                } else {
-                    // New Google user — ask them to pick a role
-                    showGoogleRolePicker(user);
-                }
+                // Always show role picker so the user can confirm their role
+                showGoogleRolePicker(user);
             } catch (error) {
+                googleRolePickerOpen = false;
                 if (error.code !== 'auth/popup-closed-by-user') {
                     console.error("Google Sign-In error:", error);
                     alert(`Google Sign-In Failed: ${error.message}`);
@@ -471,15 +470,20 @@
         }
 
         async function completeGoogleSignup(user, role) {
-            await setDoc(doc(db, "users", user.uid), {
-                uid: user.uid,
-                name: user.displayName || "",
-                email: user.email || "",
-                phone: "",
-                role: role,
-                createdAt: new Date().toISOString()
-            });
-            // onAuthStateChanged will now pick up the signed-in user and redirect
+            try {
+                await setDoc(doc(db, "users", user.uid), {
+                    uid: user.uid,
+                    name: user.displayName || "",
+                    email: user.email || "",
+                    phone: "",
+                    role: role,
+                    createdAt: new Date().toISOString()
+                });
+            } finally {
+                // Allow auto-redirect now that role is saved
+                googleRolePickerOpen = false;
+                redirectUserByRole(user.uid);
+            }
         }
 
         function showGoogleRolePicker(user) {
